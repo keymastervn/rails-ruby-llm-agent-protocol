@@ -1,0 +1,23 @@
+<%# app/views/chats/show.html.erb %>
+<%= turbo_stream_from [@chat, "messages"] %>
+<h1>Chat <%= @chat.id %></h1>
+<div id="messages">
+  <%= render @chat.messages %>
+</div>
+<!-- Your form to submit new messages -->
+<%= form_with(url: chat_messages_path(@chat), method: :post) do |f| %>
+  <%= f.text_area :content %>
+  <%= f.submit "Send" %>
+<% end %>
+
+<%# app/views/messages/_message.html.erb %>
+<%= turbo_frame_tag message do %>
+  <div class="message <%= message.role %>">
+    <strong><%= message.role.capitalize %>:</strong>
+    <%# Target div for streaming content %>
+    <div id="<%= dom_id(message, "content") %>" style="display: inline;">
+      <%# Render initial content if not streaming, otherwise job appends here %>
+      <%= simple_format(message.content) %>
+    </div>
+  </div>
+<% end %>
