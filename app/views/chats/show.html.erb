@@ -1,0 +1,186 @@
+<h1>RubyLLM Chat</h1>
+
+<div id="chat-messages" style="height: 400px; overflow-y: scroll; border: 1px solid #ccc; margin-bottom: 10px; padding: 10px;">
+  <!-- Chat messages will appear here -->
+</div>
+
+<%# Non-streaming form %>
+<%= form_with url: chat_ask_path, id: "chat-form-ask", data: { turbo: false } do |form| %>
+  <%= form.text_area :message, rows: 3, style: "width: 100%; margin-bottom: 10px;", placeholder: "Type your message..." %>
+  <%= form.submit "Send", name: "commit_ask", id: "submit-ask" %>
+  <button type="button" id="submit-stream">Send (Stream)</button> <%# New Stream Button %>
+<% end %>
+
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    const askForm = document.getElementById('chat-form-ask');
+    const messageInput = askForm.querySelector('textarea[name="message"]');
+    const chatMessages = document.getElementById('chat-messages');
+    const submitAskButton = document.getElementById('submit-ask');
+    const submitStreamButton = document.getElementById('submit-stream');
+    let eventSource = null; // Variable to hold EventSource connection
+
+    // Function to add a message to the chat display
+    function addMessage(sender, text, elementId = null) {
+      const messageElement = document.createElement('p');
+      if (elementId) {
+        messageElement.id = elementId;
+      }
+      messageElement.innerHTML = `<strong>${sender}:</strong> `;
+      messageElement.appendChild(document.createTextNode(text));
+      chatMessages.appendChild(messageElement);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+      return messageElement;
+    }
+
+    // Function to append text to the last message (used for streaming)
+    function appendToLastMessage(text) {
+      const lastMessage = chatMessages.querySelector('p:last-child');
+      if (lastMessage) {
+        lastMessage.appendChild(document.createTextNode(text));
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+      }
+    }
+
+    // --- Handler for Regular POST (/chat/ask) --- 
+    askForm.addEventListener('submit', async (event) => {
+      event.preventDefault(); // Prevent default form submission ONLY for this listener
+      const userMessage = messageInput.value.trim();
+      if (!userMessage) return;
+
+      addMessage('You', userMessage);
+      const thinkingMessage = addMessage('AI', 'Thinking...');
+      messageInput.value = '';
+      submitAskButton.disabled = true;
+      submitStreamButton.disabled = true;
+
+      try {
+        const response = await fetch('<%= chat_ask_path %>', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': document.querySelector("[name='csrf-token']").content
+          },
+          body: JSON.stringify({ message: userMessage })
+        });
+
+        chatMessages.removeChild(thinkingMessage); // Remove thinking indicator
+        const data = await response.json();
+
+        if (response.ok) {
+          addMessage('AI', data.response);
+        } else {
+          addMessage('Error', data.error || 'Failed to get response');
+        }
+      } catch (error) {
+        if (chatMessages.contains(thinkingMessage)) {
+            chatMessages.removeChild(thinkingMessage);
+        }
+        console.error('Chat request failed:', error);
+        addMessage('Error', 'Could not reach the server. Please try again.');
+      } finally {
+        submitAskButton.disabled = false;
+        submitStreamButton.disabled = false;
+      }
+    });
+
+    // --- Handler for Stream Button (/chat_stream) ---
+    submitStreamButton.addEventListener('click', async (event) => {
+      const userMessage = messageInput.value.trim();
+      if (!userMessage) return;
+
+      addMessage('You', userMessage);
+      let aiMessageElement = addMessage('AI', '', 'ai-stream-message'); // Add placeholder for AI response
+      messageInput.value = '';
+      submitAskButton.disabled = true;
+      submitStreamButton.disabled = true;
+      
+      // Close existing connection if any
+      if (eventSource) {
+        eventSource.close();
+      }
+
+      // Construct URL with CSRF token (if needed, though GET usually doesn't)
+      // SSE is typically GET, but we used POST. Let's adapt.
+      // We need to send the message via POST, but EventSource uses GET.
+      // A common workaround is to make the POST request first to initiate, 
+      // and have it return a unique ID, then use EventSource with that ID.
+      // OR, keep the POST and handle streaming differently (not with EventSource).
+      // Let's stick with the POST route and use fetch + ReadableStream API for frontend streaming
+      
+      try {
+        const response = await fetch('<%= chat_stream_path %>', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'text/event-stream', // Indicate we expect SSE
+            'X-CSRF-Token': document.querySelector("[name='csrf-token']").content
+          },
+          body: JSON.stringify({ message: userMessage })
+        });
+
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({ error: 'Streaming failed with status: ' + response.status }));
+          addMessage('Error', errorData.error || 'Failed to initiate stream.');
+          throw new Error('Failed to initiate stream');
+        }
+
+        if (!response.body) {
+            throw new Error('Response body is null');
+        }
+
+        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer = '';
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) {
+            break; // Stream finished
+          }
+          
+          buffer += value;
+          let boundary = buffer.indexOf('\n\n');
+          
+          while (boundary >= 0) {
+            const chunk = buffer.substring(0, boundary);
+            buffer = buffer.substring(boundary + 2);
+
+            if (chunk.startsWith('data:')) {
+              try {
+                const jsonData = JSON.parse(chunk.substring(5).trim());
+                if (jsonData.content) {
+                   appendToLastMessage(jsonData.content);
+                }
+                if (jsonData.error) { // Handle potential errors sent via SSE
+                    appendToLastMessage(`\n[Stream Error: ${jsonData.error}]`);
+                }
+              } catch (e) {
+                console.error("Failed to parse SSE data chunk:", chunk, e);
+                 appendToLastMessage("\n[Error parsing stream data]");
+              }
+            } else if (chunk.startsWith('event: error')) {
+                // Handle named 'error' event (we expect data on next line)
+                // This assumes the next chunk in buffer will be the data line
+            }
+
+            boundary = buffer.indexOf('\n\n');
+          }
+        }
+      } catch (error) {
+         if (aiMessageElement && aiMessageElement.textContent.trim() === 'AI:') {
+            // If AI message is still empty, show error there
+            aiMessageElement.appendChild(document.createTextNode('[Error connecting to stream]'));
+         } else {
+            // Otherwise add a new error message
+             addMessage('Error', 'Streaming connection failed. ' + error.message);
+         }
+         console.error('SSE connection failed:', error);
+      } finally {
+        submitAskButton.disabled = false;
+        submitStreamButton.disabled = false;
+        eventSource = null; // Clear reference
+      }
+    });
+
+  });
+</script> 

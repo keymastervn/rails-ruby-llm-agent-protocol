@@ -11,4 +11,9 @@ Rails.application.routes.draw do
 
   # Defines the root path route ("/")
   # root "posts#index"
+
+  # Chat routes
+  get "chat", to: "chats#show"
+  post "chat/ask", to: "chats#ask"
+  post "chat_stream", to: "chats#ask_stream"
 end
