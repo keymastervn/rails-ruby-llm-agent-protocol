@@ -4,7 +4,10 @@ class Chat < ApplicationRecord
   acts_as_chat # Assumes Message and ToolCall model names
 
   # --- Add your standard Rails model logic below ---
-  belongs_to :user, optional: true # Example
+  belongs_to :user
+  has_many :messages, dependent: :destroy
+
+  validates :user_id, presence: true
   validates :model_id, presence: true # Example
 
   # Broadcast message creations to the chat channel

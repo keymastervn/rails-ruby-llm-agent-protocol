@@ -1,4 +1,9 @@
 Rails.application.routes.draw do
+  # Authentication routes
+  get 'auth/:provider/callback', to: 'sessions#create'
+  get 'auth/failure', to: 'sessions#failure'
+  get 'signout', to: 'sessions#destroy', as: 'signout'
+
   get "chat_threads/index"
   get "chat_threads/show"
   get "chat_threads/create"
@@ -12,8 +17,8 @@ Rails.application.routes.draw do
   # get "manifest" => "rails/pwa#manifest", as: :pwa_manifest
   # get "service-worker" => "rails/pwa#service_worker", as: :pwa_service_worker
 
-  # Defines the root path route ("/")
-  root "chats#index"
+  # Root path goes to Home controller
+  root 'home#index'
 
   # Chat and Messages
   resources :chats do
