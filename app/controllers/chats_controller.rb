@@ -1,8 +1,29 @@
 class ChatsController < ApplicationController
   include ActionController::Live # Include Live module for streaming
 
+  def index
+    @chats = Chat.all.order(created_at: :desc)
+  end
+
   def show
-    # Renders app/views/chats/show.html.erb by convention
+    @chat = Chat.find(params[:id])
+    @messages = @chat.messages.order(created_at: :asc)
+    @new_message = Message.new
+  end
+
+  def new
+    @chat = Chat.new
+  end
+
+  def create
+    chat_create_params = {model_id: 'gpt-4o'}.merge(chat_params)
+    @chat = Chat.new(chat_create_params)
+  
+    if @chat.save
+      redirect_to @chat, notice: 'Chat was successfully created.'
+    else
+      render :new, { status: :unprocessable_entity, data: @chat.errors.full_messages }
+    end
   end
 
   def ask
@@ -63,5 +84,11 @@ class ChatsController < ApplicationController
       # IMPORTANT: Close the stream
       response.stream.close
     end
+  end
+
+  private
+
+  def chat_params
+    params.require(:chat).permit(:title, :model_id)
   end
 end

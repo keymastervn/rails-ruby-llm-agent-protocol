@@ -65,3 +65,6 @@ end
 gem 'ruby_llm'
 gem 'dotenv'
 gem 'langchainrb'
+gem 'byebug'
+gem 'omniauth'
+gem 'omniauth-google-oauth2'
