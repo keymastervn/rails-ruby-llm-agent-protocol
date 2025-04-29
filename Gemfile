@@ -64,3 +64,4 @@ end
 
 gem 'ruby_llm'
 gem 'dotenv'
+gem 'langchainrb'
